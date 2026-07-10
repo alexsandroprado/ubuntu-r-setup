@@ -1,0 +1,70 @@
+name: Verificar versões disponíveis
+
+on:
+  schedule:
+    - cron: "0 8 * * 1"   # toda segunda-feira às 08:00 UTC
+  workflow_dispatch:        # permite rodar manualmente
+
+jobs:
+  check-versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verificar versão mais recente do RStudio
+        id: rstudio
+        run: |
+          LATEST=$(curl -fsSL "https://api.github.com/repos/rstudio/rstudio/releases/latest" \
+            | grep '"tag_name"' | grep -oP 'v[\d.+-]+' | head -n1 | sed 's/^v//')
+          CURRENT=$(grep RSTUDIO_VERSION config/versions.env | cut -d'"' -f2)
+          echo "current=$CURRENT" >> $GITHUB_OUTPUT
+          echo "latest=$LATEST"   >> $GITHUB_OUTPUT
+          echo "RStudio — atual: $CURRENT | disponível: $LATEST"
+
+      - name: Verificar versão mais recente do Positron
+        id: positron
+        run: |
+          LATEST=$(curl -fsSL "https://api.github.com/repos/posit-dev/positron/releases/latest" \
+            | grep '"tag_name"' | grep -oP '[\d.]+-[\d]+' | head -n1)
+          CURRENT=$(grep POSITRON_VERSION config/versions.env | cut -d'"' -f2)
+          echo "current=$CURRENT" >> $GITHUB_OUTPUT
+          echo "latest=$LATEST"   >> $GITHUB_OUTPUT
+          echo "Positron — atual: $CURRENT | disponível: $LATEST"
+
+      - name: Verificar versão mais recente do Quarto
+        id: quarto
+        run: |
+          LATEST=$(curl -fsSL "https://api.github.com/repos/quarto-dev/quarto-cli/releases/latest" \
+            | grep '"tag_name"' | grep -oP '\d+\.\d+\.\d+' | head -n1)
+          CURRENT=$(grep QUARTO_VERSION config/versions.env | cut -d'"' -f2)
+          echo "current=$CURRENT" >> $GITHUB_OUTPUT
+          echo "latest=$LATEST"   >> $GITHUB_OUTPUT
+          echo "Quarto — atual: $CURRENT | disponível: $LATEST"
+
+      - name: Abrir issue se houver atualização disponível
+        if: |
+          steps.rstudio.outputs.current  != steps.rstudio.outputs.latest  ||
+          steps.positron.outputs.current != steps.positron.outputs.latest  ||
+          steps.quarto.outputs.current   != steps.quarto.outputs.latest
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = [
+              '## Novas versões disponíveis',
+              '',
+              '| Componente | Atual | Disponível |',
+              '|---|---|---|',
+              `| RStudio  | ${{ steps.rstudio.outputs.current }}  | ${{ steps.rstudio.outputs.latest }}  |`,
+              `| Positron | ${{ steps.positron.outputs.current }} | ${{ steps.positron.outputs.latest }} |`,
+              `| Quarto   | ${{ steps.quarto.outputs.current }}   | ${{ steps.quarto.outputs.latest }}   |`,
+              '',
+              'Atualize `config/versions.env` e faça commit para refletir as novas versões.',
+            ].join('\n');
+
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo:  context.repo.repo,
+              title: '🔔 Novas versões disponíveis — atualizar versions.env',
+              body,
+              labels: ['maintenance'],
+            });
